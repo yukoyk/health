@@ -1871,6 +1871,20 @@
   let syncDebounceTimer = null;
   let guestAuthActionMode = 'login';
 
+  // 只在真正需要唯讀查看家人分享碼（且目前未登入任何帳號）時才按需執行匿名登入，不在開啟網頁前預先建立匿名使用者
+  async function ensureGuestAuthForSharedReadOnly() {
+    const sdk = window.__FirebaseSDK;
+    if (!sdk || !fbAuthInstance) return null;
+    if (fbAuthInstance.currentUser) {
+      fbCurrentUser = fbAuthInstance.currentUser;
+      return fbCurrentUser;
+    }
+    if (fbCurrentUser) return fbCurrentUser;
+    const anonCred = await sdk.signInAnonymously(fbAuthInstance);
+    fbCurrentUser = anonCred.user;
+    return fbCurrentUser;
+  }
+
   async function initFirebaseConnection(silent = true) {
     const sdk = window.__FirebaseSDK;
     if (!sdk || !sdk.auth || !sdk.db) return;
@@ -1895,21 +1909,23 @@
               }
               saveAccountMeta();
             }
-            resolve();
           } else {
-            try {
-              const anonCred = await sdk.signInAnonymously(fbAuthInstance);
-              fbCurrentUser = anonCred.user;
-            } catch (anonErr) {
-              console.warn('匿名訪客連線提示', anonErr);
+            fbCurrentUser = null;
+            if (accountMeta.activeViewMode === 'own_account') {
+              accountMeta.loggedInUid = '';
+              accountMeta.loggedInUsername = '';
+              accountMeta.myFixedShareCode = '';
+              accountMeta.activeViewMode = 'local';
+              saveAccountMeta();
             }
-            resolve();
           }
+          resolve();
         });
       });
 
       isCloudConnected = true;
-      updateSyncFooter(true);
+      const hasActiveCloudSession = !!(fbCurrentUser && !fbCurrentUser.isAnonymous) || (accountMeta.activeViewMode === 'shared_family' && !!accountMeta.activeShareCode);
+      updateSyncFooter(hasActiveCloudSession);
       updateAccountAndSpaceUI();
 
       if (accountMeta.activeViewMode === 'own_account' && fbCurrentUser && !fbCurrentUser.isAnonymous) {
@@ -2131,7 +2147,7 @@
     listEl.innerHTML = localRow + familyRows;
   }
 
-  // ==================== 註冊／登入／登出雲端帳號 ====================
+  // ==================== 註冊／登入／登出雲端帳號（Email / Password 登入方式） ====================
   async function registerCloudAccount() {
     if (isSettingsLocked) return;
     if (!fbAuthInstance || !fbFirestoreDb || !window.__FirebaseSDK) {
@@ -2169,6 +2185,7 @@
       hideLoggedOutSubPanels();
 
       await pushOwnAccountToCloud(users, allRecords);
+      updateSyncFooter(true);
       updateAccountAndSpaceUI();
       showSysToast(`註冊成功！已建立「${rawUser}」雲端存檔`);
 
@@ -2179,6 +2196,8 @@
         showSysToast('此帳號名稱已被註冊，請改用其他名稱或直接登入');
       } else if (err && err.code === 'auth/weak-password') {
         showSysToast('密碼強度不足，請設定至少 6 個字元');
+      } else if (err && err.code === 'auth/operation-not-allowed') {
+        showSysToast('請先在 Firebase Console 啟用 Email/Password 登入方式');
       } else {
         showSysToast('註冊失敗，請確認網路連線或稍後再試');
       }
@@ -2271,12 +2290,15 @@
       hideLoggedOutSubPanels();
 
       await pullOwnAccountFromCloud({ uploadIfMissing: true, silent: true });
+      updateSyncFooter(true);
       updateAccountAndSpaceUI();
       showSysToast(`歡迎回來，${rawUser}！`);
     } catch (err) {
       console.error('登入失敗', err);
       if (err && (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password')) {
         showSysToast('帳號或密碼不正確');
+      } else if (err && err.code === 'auth/operation-not-allowed') {
+        showSysToast('請先在 Firebase Console 啟用 Email/Password 登入方式');
       } else {
         showSysToast('登入失敗，請檢查網路連線');
       }
@@ -2291,12 +2313,11 @@
 
     try {
       if (fbAuthInstance && window.__FirebaseSDK) {
-        const { signOut, signInAnonymously } = window.__FirebaseSDK;
+        const { signOut } = window.__FirebaseSDK;
         await signOut(fbAuthInstance);
-        const anonCred = await signInAnonymously(fbAuthInstance);
-        fbCurrentUser = anonCred.user;
       }
     } catch (e) {}
+    fbCurrentUser = null;
 
     accountMeta.loggedInUsername = '';
     accountMeta.loggedInUid = '';
@@ -2315,6 +2336,7 @@
     }
 
     hideLoggedOutSubPanels();
+    updateSyncFooter(false);
     updateAccountAndSpaceUI();
     showSysToast('已登出帳號');
   }
@@ -2443,11 +2465,11 @@
     const code = normalizeShareCode(rawShareCode);
     if (!code) return false;
 
-    if (fbAuthInstance && !fbCurrentUser && window.__FirebaseSDK) {
-      try {
-        const cred = await window.__FirebaseSDK.signInAnonymously(fbAuthInstance);
-        fbCurrentUser = cred.user;
-      } catch (e) {}
+    // 僅在進入唯讀查看家人分享碼時，才按需建立匿名連線讀取共享文件
+    try {
+      await ensureGuestAuthForSharedReadOnly();
+    } catch (anonErr) {
+      console.warn('唯讀查看匿名連線提示', anonErr);
     }
 
     if (!fbFirestoreDb || !window.__FirebaseSDK) {
@@ -2545,7 +2567,7 @@
             </div>
           </button>
           ${entry.type === 'shared_family' ? `
-            <button type="button" onclick="openDeleteSyncCodeConfirm('${entry.code}')" class="btn-press px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-black text-red-600 shrink-0">
+            <button type="button" onclick="openDeleteSyncCodeConfirm('${item.code}')" class="btn-press px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-[11px] font-black text-red-600 shrink-0">
               移除
             </button>
           ` : ''}
@@ -2586,6 +2608,7 @@
     } else {
       applyLoadedSpaceState({ users: createDefaultUsersList(), records: [] });
     }
+    updateSyncFooter(false);
     updateAccountAndSpaceUI();
     if (fromQuickModal) closeQuickSyncSwitcherModal();
     showSysToast('已切回本機空間');
@@ -4856,17 +4879,7 @@
     accountMeta.activeViewMode = 'local';
     accountMeta.activeShareCode = '';
     saveAccountMeta();
-
-    if (fbAuthInstance && window.__FirebaseSDK) {
-      try {
-        const anonCred = await window.__FirebaseSDK.signInAnonymously(fbAuthInstance);
-        fbCurrentUser = anonCred.user;
-      } catch (e) {
-        fbCurrentUser = null;
-      }
-    } else {
-      fbCurrentUser = null;
-    }
+    fbCurrentUser = null;
 
     users = createDefaultUsersList();
     activeUserId = users[0].id;
@@ -4878,6 +4891,7 @@
 
     closeDeleteAllConfirm();
     closeModals();
+    updateSyncFooter(false);
     updateAccountAndSpaceUI();
     updateHeaderUserDisplay();
     applyCustomItemLayout();
