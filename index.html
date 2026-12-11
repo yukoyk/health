@@ -1191,7 +1191,7 @@
       <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
     </div>
     <div class="text-lg font-black text-slate-800 leading-snug">是否清空示範用戶和記錄例子？</div>
-    <p class="text-xs font-bold text-slate-500 leading-relaxed">確定後將清空所有示範資料，並只保留一個空白用戶（名稱為「用戶」）。</p>
+    <p class="text-xs font-bold text-slate-500 leading-relaxed">確定後將清空所有示範資料，並只保留一個空白用戶。</p>
     <div class="grid grid-cols-2 gap-2.5 pt-1">
       <button type="button" onclick="closeClearDemoAfterRegisterModal()" class="btn-press bg-slate-100 text-slate-700 font-black text-base py-3 rounded-2xl">保留示範</button>
       <button type="button" onclick="confirmClearDemoAfterRegister()" class="btn-press bg-sky-600 text-white font-black text-base py-3 rounded-2xl shadow-lg shadow-sky-600/20">確定清空</button>
@@ -4482,8 +4482,8 @@
 
       if (card.kind === 'bp') {
         const bpNumbersCls = isSpanTwo
-          ? 'flex-1 py-2.5 flex items-center justify-center gap-6 translate-x-[0%] translate-y-[5%]'
-          : 'flex-1 py-2.5 flex flex-col items-center justify-center translate-x-[0%] translate-y-[5%]';
+          ? 'flex-1 py-2.5 flex items-center justify-center gap-6 translate-x-[-2%] translate-y-[5%]'
+          : 'flex-1 py-2.5 flex flex-col items-center justify-center translate-x-[-2%] translate-y-[5%]';
         const bpHrCls = isSpanTwo ? 'flex items-center justify-center gap-1.5' : 'flex items-center justify-center gap-1.5 mt-2';
         return `
           <div id="bpSummaryCard" class="liquid-card p-3.5 flex flex-col justify-between ${spanClass}">
